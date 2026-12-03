@@ -12,9 +12,11 @@ A partir da coluna **16**, os campos são opcionais.
 
 ## Campos do arquivo
 
+apenas ID ou Referencia são obrigatórios na atualização
+
 ```text
-00-ID (Pode ser em branco)
-01-Referência
+00-ID (obrigatório se não tiver referencia ou para alterar referencia)
+01-Referência (obrigatório se não tiver ID)
 02-Nome
 03-Unidade [ID ou Descrição]
 04-Preço
@@ -27,18 +29,15 @@ A partir da coluna **16**, os campos são opcionais.
 11-Peso Bruto
 12-Peso Líquido
 13-Cubagem
-14-Grupo do Item [ID]
-15-Grupo Tributário [ID]
-```
+14-Origem
+15-Tipo do Item
+16-Grupo do Item [ID]
+17-Sub-Grupo do Item [ID]
+18-Grupo Tributário [ID]
+19-Grupo CBS/IBS [ID]
+20-Observação
+21-Especificação
+22-Informação Adicional
+23-Tags
 
-## Campos opcionais
-
-```text
-16-Observação
-17-Especificação
-18-Informação Adicional
-19-Tags
-20-Depósito [ID]
-21-Depósito - Quantidade
-22-Depósito - Valor
 ```
