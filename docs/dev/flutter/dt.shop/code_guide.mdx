@@ -1,0 +1,789 @@
+---
+sidebar_position: 3
+---
+
+# Guia de código do dt.shop
+
+Este guia é para quem está começando no projeto. Ele explica como o aplicativo é organizado e quais regras seguimos para escrever código.
+
+- **No primeiro dia**, leia da seção 1 até a 5.
+- **Durante o trabalho**, use as seções 6 a 17 como consulta, conforme a parte do app em que você estiver mexendo.
+- **Antes de abrir um PR**, passe pelo [checklist](#checklist-antes-do-pr).
+
+O projeto começou em 2022, então você vai encontrar código antigo que não segue tudo o que está aqui. Em código novo, siga o guia. A lista do que não copiar está em [Código antigo que você vai encontrar](#código-antigo-que-você-vai-encontrar).
+
+## 1. O que é o dt.shop
+
+O dt.shop é o PDV (frente de caixa) da Datachamp. É um aplicativo Flutter que roda em Windows, celular, maquininha e totem de autoatendimento. Ele trabalha junto com o **Sentus**, o nosso ERP: baixa os cadastros, vende na loja e envia as vendas de volta.
+
+O [DTSHOP.md](./DTSHOP.md) descreve todas as funcionalidades e integrações.
+
+### Palavras que você vai ver no código
+
+| Termo | O que é |
+|---|---|
+| Sentus | O ERP da Datachamp. De onde vêm os cadastros e para onde vão as vendas |
+| Participante | Pessoa ou empresa cadastrada. Pode ser cliente, representante ou colaborador |
+| Emitente | A empresa que emite a nota, ou seja, a loja |
+| Comanda | Conta aberta de um cliente ou mesa, paga no fim |
+| Atendimento | Pedido lançado dentro de uma comanda. Uma comanda tem vários |
+| Item | Produto |
+| Adicional | Complemento de um item, como um molho extra |
+| Forma de pagamento | Dinheiro, cartão, PIX etc. |
+| Portador | Conta ou banco ligado ao recebimento |
+| Matriz comercial | Regra de desconto, acréscimo e comissão aplicada à venda |
+| Lançamento | Movimento do caixa: abertura, entrada, sangria, fechamento |
+| TEF | Pagamento com cartão integrado ao sistema |
+| NFC-e e NF-e | Notas fiscais eletrônicas |
+| Instância ou terminal | Cada computador ou celular com o app. Um deles pode ser o servidor da loja |
+
+## 2. Preparando o ambiente
+
+A versão do Flutter é fixada pelo **FVM**, para todo mundo usar a mesma. Use sempre `fvm flutter`, e não `flutter` direto.
+
+Na raiz do repositório, instale a versão certa do Flutter. O VS Code usa esta:
+
+```bash
+fvm install
+```
+
+Entre na pasta do app. Os próximos comandos rodam todos dentro dela:
+
+```bash
+cd dtshop
+```
+
+Repita a instalação, porque o app tem a própria configuração do FVM:
+
+```bash
+fvm install
+```
+
+Baixe as dependências:
+
+```bash
+fvm flutter pub get
+```
+
+Rode o app, trocando `windows` pelo seu dispositivo:
+
+```bash
+fvm flutter run -d windows
+```
+
+Confira se está tudo certo com a análise e os testes:
+
+```bash
+fvm flutter analyze
+```
+
+```bash
+fvm flutter test --timeout 20s
+```
+
+Abra o projeto no VS Code pela raiz do repositório. A configuração de 120 colunas, o caminho do Flutter e o botão de rodar (`pdv`) já estão prontos.
+
+## 3. Como o aplicativo é organizado
+
+O código fica em `dtshop/lib/`, dividido em três pastas:
+
+```text
+dtshop/lib/
+├── main.dart   ponto de partida do app
+├── common/     o que todos usam: enums, textos, constantes, exceções e utilitários
+├── core/       dados e regras: entidades, banco, chamadas HTTP, impressão, TEF e balança
+└── view/       o que aparece na tela: rotas, telas e widgets
+```
+
+A regra entre elas é simples: `view` usa `core` e `common`, mas `core` e `common` não usam `view`.
+
+### Os módulos de tela
+
+Cada assunto tem sua pasta em `view/screens/`:
+
+| Módulo | O que tem |
+|---|---|
+| `acesso` | Login |
+| `main` | Tela inicial, menu lateral e estrutura do app |
+| `vendas` | Nova venda, lista de vendas, pagamento e controle de caixa |
+| `comandas` | Comandas e mesas |
+| `atendimentos` | Pedidos, autoatendimento e self-checkout |
+| `itens` | Lista de produtos |
+| `delivery` | Pedidos de delivery |
+| `reports` | Relatórios |
+| `sincronizacao` | Download dos cadastros do Sentus |
+| `configuracao` | Configurações e primeiro acesso |
+
+Dentro de cada módulo, a divisão se repete:
+
+| Pasta | O que vai nela |
+|---|---|
+| `screens/` | As telas |
+| `controller/` | O cubit e o estado, que controlam a tela |
+| `widgets/` | Diálogos, cards e outras partes usadas só nesse módulo |
+| `helper/` ou `helpers/` | Regras usadas por mais de um cubit |
+
+### O papel de cada peça
+
+| Peça | Responsabilidade | Pasta |
+|---|---|---|
+| **Route** | Cria o cubit e abre a tela | `view/routes` |
+| **Screen** | Desenha o estado e avisa o cubit quando o usuário faz algo | `view/screens/*/screens` |
+| **Cubit** | Decide o que acontece e publica o novo estado | `view/screens/*/controller` |
+| **State** | Guarda os dados que a tela mostra | `view/screens/*/controller` |
+| **DAO** | Lê e grava uma tabela do banco local | `core/dao` |
+| **Service** | Faz as chamadas HTTP | `core/service` |
+| **Serializer** | Converte entre objeto e banco, ou entre objeto e JSON | `core/dao/db_serializer` e `core/service/json_serializer` |
+| **Entity** | Representa algo do negócio, como uma venda | `core/entity` |
+| **TO** | Só transporta dados, como um filtro de busca | `common/to` |
+
+### O caminho de uma ação
+
+Veja o que acontece quando o usuário troca de página na lista de produtos.
+
+**1. A tela avisa o cubit.** Ela não busca nada sozinha.
+
+```dart
+onPageChange: (context, offset) async {
+  cubit.loadPage(offset);
+},
+```
+
+**2. O cubit pede os dados ao DAO e publica o novo estado.**
+
+```dart
+Future<void> loadPage(int offset) async {
+  final itens = await _itemDAO.findByQueryLazy(state.search, 20, offset);
+  updateList(itens, offset);
+}
+```
+
+**3. O `BlocBuilder` percebe que o estado mudou e redesenha a tela.**
+
+```dart
+BlocBuilder<ItensListCubit, ItensListState>(
+  builder: (context, state) {
+    return PaginatedLazyList(list: state.list, offset: state.offset);
+  },
+)
+```
+
+Quase tudo no app segue este caminho: **tela → cubit → DAO ou service → estado → tela**.
+
+### O que acontece quando o app abre
+
+1. O `main.dart` abre o banco, o log e as integrações, e mostra o `PdvApp`.
+2. A primeira rota é a de **primeiro acesso**. Se o app já foi configurado, ela carrega a configuração e segue sozinha.
+3. O usuário faz **login**.
+4. Entra a estrutura principal, com o menu lateral e a tela inicial.
+5. Ao abrir telas como Nova Venda ou Comandas, o app confere se os cadastros estão atualizados. Se não estiverem, mostra a **sincronização** no lugar.
+
+### Onde eu mexo quando preciso...
+
+| Quero mudar | Comece por |
+|---|---|
+| Um texto da tela | `common/localization/messages.dart` |
+| A aparência de uma tela | `screens/` e `widgets/` do módulo |
+| O que acontece ao clicar | O cubit do módulo |
+| Uma busca no banco | `core/dao` |
+| As colunas do banco | `core/utils/database` |
+| Uma chamada ao Sentus | `core/service` e `core/utils/http/url_utils.dart` |
+| Uma regra de preenchimento obrigatório | `core/validator` |
+| O cupom impresso | `core/utils/print` |
+| O pagamento com cartão | `core/utils/tef` |
+| A troca de dados entre terminais | `core/socket` |
+| O menu lateral ou uma rota | `view/utils/app_routes.dart` |
+
+### Arquivos bons para ler primeiro
+
+Estes são curtos e seguem bem o padrão:
+
+1. `core/entity/portador.dart`: uma entidade simples.
+2. `core/dao/matriz_comercial_dao.dart`: um DAO completo.
+3. `core/service/portador_service.dart`: um serviço HTTP.
+4. `view/routes/comanda_edit_route.dart`: uma rota.
+5. `view/screens/comandas/controller/comanda_filter_cubit.dart` e o `comanda_filter_state.dart`: um cubit e seu estado.
+
+Não comece pelo `venda_cubit.dart`. Ele tem mais de 8 mil linhas e faz mais sentido depois que você conhece o resto.
+
+## 4. Como declarar variáveis
+
+### Qual palavra usar
+
+| Situação | Declare com | Exemplo |
+|---|---|---|
+| O valor não muda depois de criado | `final`, sem o tipo | `final cliente = venda.participante;` |
+| O valor muda durante o método | o tipo | `double total = 0;` |
+| O valor é fixo e conhecido antes de o app rodar | `const` | `const cancelado = AtendSitEnum.cancelado;` |
+| Lista ou mapa que começa vazio | `final` com o tipo | `final List<String> erros = [];` |
+| O valor pode não existir | o tipo com `?` | `String? observacao;` |
+| O campo só recebe valor depois, no `initState` | `late` | `late FocusNode docNode;` |
+
+**Comece sempre pelo `final`.** Só troque se realmente precisar mudar o valor. Assim, quem lê sabe que aquela variável continua a mesma até o fim do método.
+
+```dart
+// Evite: parece que o valor vai mudar
+var user = Credentials().userTO?.nome;
+String data = DateTimeUtils.formatddMMyyyyHHmm(DateTime.now());
+
+// Prefira
+final user = Credentials().userTO?.nome;
+final data = DateTimeUtils.formatddMMyyyyHHmm(DateTime.now());
+```
+
+`final` impede trocar a variável, mas não congela o conteúdo. Você ainda pode adicionar itens a uma lista `final`.
+
+### Quando escrever o tipo
+
+Com `final`, o tipo normalmente é dispensado, porque o lado direito já mostra o que é. Escreva o tipo quando:
+
+- a lista ou o mapa começa vazio, porque o Dart não tem como descobrir o que vai dentro;
+- o nome do método não deixa claro o que ele devolve.
+
+Em **campos de classe, parâmetros e retornos de método**, o tipo é sempre escrito. A exceção é o campo que já recebe o objeto na declaração, como `final _itemDAO = ItemDAO();`.
+
+### O que evitar
+
+- **`var`**: use `final` ou o tipo. Ele aparece em código antigo.
+- **`dynamic`**: desliga a checagem do Dart, e o erro só aparece com o app rodando. Use apenas quando o valor pode mesmo ter tipos diferentes.
+- **`late` sem necessidade**: se a variável for lida antes de receber valor, o app quebra. Prefira criar o valor na própria declaração.
+- **`!` para calar o erro de nulo**: veja a seção 6.
+
+### Campos de uma classe
+
+Esta é a ordem que usamos:
+
+```dart
+class ComandaHelper extends AbstractSocketHelper {
+  // 1. Dependências: final e privadas
+  final _cmdDAO = ComandaDAO();
+  final _partDAO = ParticipanteDAO();
+
+  // 2. Demais campos
+  // 3. Construtor
+  // 4. Getters
+  // 5. Métodos
+}
+```
+
+- O sublinhado no começo (`_cmdDAO`) torna o campo **privado** ao arquivo. Use em tudo que não precisa ser acessado de fora.
+- Nos widgets e nos estados, todos os campos são `final`.
+- Nas entidades, os campos podem mudar e normalmente aceitam nulo. Os que não são gravados no banco ficam no fim, depois de um comentário:
+
+```dart
+class Comanda extends AbstractEntity {
+  String? id;
+  int? numero;
+  ComandaStatusEnum? status;
+
+  //transiente, não é salvo no banco de dados
+  bool? selected;
+  double? total;
+}
+```
+
+### Parâmetros
+
+- Parâmetro opcional é nomeado, entre chaves. Se for obrigatório e nomeado, leva `required`.
+- Parâmetro `bool` é sempre nomeado e tem valor padrão. Na chamada, `saveAtend(atend, shouldPrint: false)` se explica sozinho. `saveAtend(atend, false)`, não.
+
+```dart
+Future<Atendimento?> saveAtend(Atendimento atend, {String? ultimaQtdMessage, bool shouldPrint = true})
+```
+
+### Constantes
+
+Constantes usam `lowerCamelCase`, como as outras variáveis. Não usamos `MAIUSCULAS_COM_SUBLINHADO`.
+
+```dart
+class SearchConstants {
+  static const int startOffset = 0;
+  static const int limit = 20;
+}
+```
+
+Número ou texto com significado próprio não fica solto no meio do código. Se só uma classe usa, vira `static const` nela. Se várias usam, vai para `common/constants/`.
+
+## 5. Como dar nomes
+
+### Idioma
+
+O **negócio** é escrito em português e a **parte técnica**, em inglês. É comum misturar os dois no mesmo nome: `findComandaByNumero`, `setStateError`, `VendaListCubit`.
+
+Nomes no código não levam acento nem cedilha: `situacao`, `observacao`, `preco`.
+
+### Variáveis
+
+- Use `lowerCamelCase`: `valorTotal`, `dataEmissao`.
+- O nome diz o que a variável guarda. Quem lê não deveria precisar procurar onde ela foi criada.
+- Lista vai no plural: `itens`, `pagamentos`, `adicionais`.
+
+| Tipo | Como nomear | Exemplo |
+|---|---|---|
+| `bool` | Começa com `is`, `has`, `show` ou `can` | `isLoading`, `hasMore`, `showAgrupamento` |
+| DAO | Nome curto + `DAO` | `_itemDAO`, `_cmdDAO`, `_partDAO` |
+| Controller de texto | Campo + `Controller` | `docController` |
+| Foco | Campo + `Node` | `docNode`, `qtdNode` |
+| Função recebida por um widget | `on` + ação | `onPressed`, `onDelete` |
+| Item de um `for` | `it` ou o nome do item | `for (final pag in pagamentos)` |
+| Item em `map` e `where` | `e` | `itens.where((e) => e.item == null)` |
+
+Deixe `i` para quando for mesmo a posição na lista.
+
+| Evite | Prefira | Motivo |
+|---|---|---|
+| `final x = venda.valorTotal;` | `final valorTotal = venda.valorTotal;` | `x` não diz nada |
+| `bool carregando` | `bool isLoading` | `bool` começa com uma pergunta |
+| `List<Item> item` | `List<Item> itens` | É uma lista |
+| `final lista2 = ...` | `final itensPendentes = ...` | O número não explica a diferença |
+| `bool naoImprime` | `bool shouldPrint` | Nome negativo confunde no `if` |
+
+### Abreviações aceitas
+
+Estas já são comuns no código. Fora delas, escreva a palavra inteira.
+
+| Abreviação | Significado |
+|---|---|
+| `cmd` | comanda |
+| `atend` | atendimento |
+| `part` | participante |
+| `cons` | consumidor, em `consNome` e `consDoc` |
+| `rep` | representante |
+| `emit` | emitente |
+| `doc` | documento, como CPF ou CNPJ |
+| `qtd` | quantidade |
+| `desc` | desconto. Descrição se escreve `descricao` |
+| `obs` | observação |
+| `inf` | informação |
+| `ind` | indicador, nos campos da nota fiscal |
+| `sit` | situação |
+| `adic` | adicional |
+| `pag` e `pgto` | pagamento |
+| `cfg` | configuração |
+| `cred` | a classe `Credentials` ou crédito, conforme o contexto |
+
+No cubit, `emit(...)` é outra coisa: é o método que publica o novo estado.
+
+### `id` e `origemId`
+
+Os dois aparecem em quase todo cadastro e **não são a mesma coisa**:
+
+- `id` é o número do registro no banco local deste terminal.
+- `origemId` é o número do registro no Sentus.
+
+Na dúvida, confira qual dos dois o método espera. Trocar um pelo outro traz o registro errado, sem dar erro.
+
+### Classes e arquivos
+
+Classes usam `UpperCamelCase`. O arquivo tem o mesmo nome em `snake_case`, com uma classe principal por arquivo.
+
+| Elemento | Classe | Arquivo |
+|---|---|---|
+| Entidade | `Portador` | `portador.dart` |
+| DAO | `PortadorDAO` | `portador_dao.dart` |
+| Serializer do banco | `PortadorDbSerializer` | `portador_db_serializer.dart` |
+| Serializer de JSON | `PortadorJsonSerializer` | `portador_json_serializer.dart` |
+| Serviço | `PortadorService` | `portador_service.dart` |
+| TO | `ComandaFilterTO` | `comanda_filter_to.dart` |
+| Enum | `ComandaStatusEnum` | `comanda_status_enum.dart` |
+| Cubit e estado | `ComandaFilterCubit`, `ComandaFilterState` | `comanda_filter_cubit.dart`, `comanda_filter_state.dart` |
+| Tela, diálogo e rota | `ItensListScreen`, `ConfirmDialog`, `ItensListRoute` | `itens_list_screen.dart`... |
+| Teste | | `portador_dao_test.dart` |
+
+### Métodos
+
+O nome começa com um verbo que mostra o que ele faz:
+
+| Começo | Uso | Exemplo |
+|---|---|---|
+| `find` | Buscar | `findByOrigemId` |
+| `save`, `delete`, `count` | Gravar, apagar e contar | `saveAll` |
+| `set` | Mudar um campo do estado | `setCliente` |
+| `_build` | Montar um texto, objeto ou widget | `_buildObs` |
+| `_validate` | Conferir uma regra | `_validateItens` |
+| `is`, `has`, `show`, `can` | Responder sim ou não | `isGoomer`, `hasToSync` |
+
+Método que só calcula um valor a partir dos próprios campos, sem parâmetros, vira getter: `double get valorTotal => ...`.
+
+### Estilo geral
+
+- Linha de até **120 colunas**.
+- **Aspas simples** nos textos e imports.
+- Imports completos: `import 'package:pdv/core/entity/item.dart';`, e não `'../../entity/item.dart'`.
+- **Saia cedo.** Trate o caso inválido no começo, em vez de colocar tudo dentro de um `if`:
+
+```dart
+Future<MatrizComercial?> findByOrigemId(String? origemId) async {
+  if (origemId == null) return null;
+  return _first(where: 'origem_id = ?', args: [origemId]);
+}
+```
+
+- Comentário explica o **motivo**, em português. O que o código faz, o próprio código mostra.
+- Não deixe código comentado. O histórico está no git.
+
+<details>
+<summary>Cuidado ao formatar</summary>
+
+Formate só os arquivos que você alterou, nunca a pasta inteira:
+
+```bash
+dart format -l 120 caminho/do/arquivo.dart
+```
+
+Depois, confira o diff. Se aparecerem linhas que você não mexeu, desfaça e ajuste à mão. O PR deve mostrar só a sua mudança.
+
+</details>
+
+## 6. Valores nulos
+
+Um tipo com `?` pode não ter valor, e o código precisa funcionar nesse caso.
+
+| Preciso | Use |
+|---|---|
+| Um valor padrão | `item.quantidade ?? 0` |
+| Sair se não houver valor | `if (cliente == null) return;` |
+| Saber se um texto está vazio | `StringUtils.isBlankOrNull(texto)`, que cobre nulo, vazio e só espaços |
+
+- Use `!` só quando a linha anterior já garantiu o valor. Se ele for nulo, o app quebra ali.
+- O `?.` não protege a conversão: `mapa?['nome'] as String` quebra do mesmo jeito quando o valor é nulo.
+- Todo campo, parâmetro ou retorno que aceita nulo precisa de um teste para esse caso.
+
+## 7. Enums
+
+Use enum quando o valor só pode ser um de uma lista fixa. Eles ficam em `common/enum/`.
+
+```dart
+enum ComandaStatusEnum {
+  aberto('Aberta'),
+  fechado('Fechada'),
+  inativo('Inativa');
+
+  final String label; // texto mostrado na tela
+  const ComandaStatusEnum(this.label);
+
+  bool get isOpen => this == aberto;
+  bool get isClosed => this == fechado;
+}
+```
+
+- **Valor novo entra sempre no fim.** O banco guarda a posição do valor (0, 1, 2...). Se você colocar um no meio ou mudar a ordem, uma comanda aberta de um cliente pode passar a aparecer como fechada.
+- Compare pelo getter: `status.isOpen`.
+- Cor e ícone ligados ao valor ficam em getters do próprio enum.
+
+## 8. Cubit e estado
+
+O cubit estende `AbstractCubit` e o estado estende `AbstractState`. Para listas paginadas, existem `AbstractListCubit` e `AbstractListState`.
+
+O estado **nunca é alterado**: criamos uma cópia com o `copyWith` e publicamos com o `emit`.
+
+```dart
+class ComandaFilterState extends AbstractState {
+  final String periodo;
+  final String? local;
+
+  const ComandaFilterState({super.state = const ActivityIdle(), this.periodo = '', this.local});
+
+  @override
+  List<Object?> get props => [state, periodo, local];
+
+  @override
+  ComandaFilterState copyWith({ActivityState? state, String? periodo, Optional<String>? local}) {
+    return ComandaFilterState(
+      state: state ?? super.state,
+      periodo: periodo ?? this.periodo,
+      local: copyOptional(local, this.local),
+    );
+  }
+}
+```
+
+```dart
+void setLocal(String? val) => emit(state.copyWith(local: Optional(val)));
+```
+
+Ao criar um campo no estado, confira os quatro lugares: o campo, o construtor, o `props` e o `copyWith`.
+
+- **Esqueceu do `props`?** A tela não redesenha, porque o estado novo parece igual ao anterior.
+- **O campo pode voltar a ser nulo?** Use `Optional`. Com `local ?? this.local`, passar `null` mantém o valor antigo.
+- **Vai mudar uma lista?** Copie antes, com `List.from(state.list)`.
+
+### Carregando, sucesso e erro
+
+A classe base já tem os métodos:
+
+| Método | Efeito |
+|---|---|
+| `setStateLoading()` | Mostra que está carregando |
+| `setStateIdle()` | Volta ao normal |
+| `setStateSuccess(mensagem)` | Mostra aviso de sucesso |
+| `setStateWarn(mensagem)` | Mostra aviso de atenção |
+| `setStateError(mensagem)` | Mostra erro |
+
+O `ActivityListener`, colocado na tela, exibe a mensagem sozinho. Duas regras:
+
+- Se você ligou o loading, desligue em **todos** os caminhos, inclusive no erro e nos `return` antecipados. Senão a tela carrega para sempre.
+- Antes de um `emit` depois de um `await`, confira se a tela ainda existe: `if (isClosed) return;`. Os métodos da tabela já fazem isso.
+
+## 9. Telas e widgets
+
+- Para chamar uma ação, use `context.read<XCubit>()`. Para redesenhar quando o estado muda, use `BlocBuilder`.
+- Navegue pelo `Nav`: `Nav.push`, `Nav.pop` e `Nav.pushMainMenu`.
+- Diálogo aberto com `showDialog` não enxerga o cubit da tela. Passe com `BlocProvider.value`.
+- Depois de um `await`, confira `context.mounted` antes de usar o `context`.
+- Divida um `build` grande em métodos `_algo()` ou em widgets privados `_Algo`.
+- O que você cria no `initState`, libera no `dispose`:
+
+```dart
+@override
+void dispose() {
+  _searchNode.dispose();
+  _controller.dispose();
+  super.dispose();
+}
+```
+
+### Componentes prontos
+
+Antes de criar um widget, veja se já existe em `view/widgets/`:
+
+| Preciso de | Use |
+|---|---|
+| Diálogo | `DialogWidget` |
+| Pergunta de confirmação | `ConfirmDialog` |
+| Botão | `PrimaryButton` e `SecondaryButton` |
+| Campo de texto e seleção | `Input` e `DropdownWidget` |
+| Colunas que se ajustam à tela | `ResponsiveRow` e `ResponsiveContainer`, em grade de 12 |
+| Lista | `ResponsiveList` e `PaginatedLazyList` |
+| Atalhos de teclado | `ShortcutWidget` |
+| Cores do tema | `ThemeUtils` |
+| Saber se é celular ou desktop | `PlatformUtils.isMobile()` e `isDesktop()` |
+
+**Atalhos:** crie uma classe própria de `Intent` para cada ação, em `common/intents/intents.dart`. Se dois atalhos da mesma tela usarem a mesma classe, os dois executam a última função.
+
+### Textos
+
+Nenhum texto é escrito direto na tela. Todos ficam em `common/localization/messages.dart`, com chave em minúsculas separada por pontos:
+
+```dart
+Messages.of('timeout.error');
+Messages.ofFormatted('atend.cancel.ok', ['${atend.numero}']); // troca o {?} pelo número
+```
+
+Se a chave não existir, o texto sai vazio e nada avisa. Confira na tela.
+
+## 10. Erros e logs
+
+```dart
+try {
+  await _helper.saveAtend(entity);
+} catch (e) {
+  LogUtils().error(e, className: 'atendimento_edit_cubit', methodName: 'saveAtend');
+  setStateError(Messages.of('ws.error.con'));
+  return;
+}
+```
+
+- Todo erro é **registrado no log** e **avisado ao usuário**. Um `catch` vazio esconde o problema.
+- `LogUtils().error` grava sempre. `LogUtils().info` só grava com o modo debug ligado nas configurações.
+- No `className` vai o nome do arquivo, sem `.dart`.
+- Não use `print`. Um teste automático falha se houver algum na `lib`.
+- Nunca registre senha, token ou dados de cartão.
+- Para criar uma exceção, estenda `SimpleException`, em `common/exceptions/`. A mensagem dela já sai pronta para mostrar.
+
+## 11. Validação
+
+As regras de preenchimento ficam em `core/validator/`. Cada uma tem seu método e chama `setInvalid`, para o usuário ver todos os problemas de uma vez:
+
+```dart
+class AtendimentoValidator extends AbstractValidator<Atendimento> {
+  @override
+  Future<void> validate() async {
+    _validateItens();
+    _validateCmd();
+  }
+
+  void _validateCmd() {
+    if (entity.comanda == null) {
+      setInvalid(Messages.of('cmd.not.found'));
+    }
+  }
+}
+```
+
+No cubit:
+
+```dart
+if (!await _validator.isValid(entity)) {
+  setStateWarn(_validator.singleMessage);
+  return;
+}
+```
+
+## 12. Banco de dados
+
+O banco é SQLite e fica em cada terminal. Cada tabela tem um DAO, que já herda `load`, `save`, `delete`, `find` e `count` do `AbstractEntityDAO`.
+
+```dart
+class MatrizComercialDAO extends AbstractEntityDAO<MatrizComercial, MatrizComDbSerializer> {
+  final _serializer = MatrizComDbSerializer();
+
+  @override
+  MatrizComDbSerializer get serializer => _serializer;
+
+  @override
+  String get tableName => Tables.matrizCom;
+}
+```
+
+- Em consulta própria, passe os valores por `whereArgs`, sem juntar no texto do SQL.
+- O `find()` herdado só aceita texto. Ao usá-lo com um valor digitado, troque `'` por `''`, senão um nome como "D'Ávila" quebra a busca.
+- Busca que ignora acento e maiúscula usa `StringUtils.padraoGlob(texto)`.
+- Datas são gravadas em milissegundos, e enums, pela posição. Os serializers já fazem a conversão.
+- **Não leia dentro de uma transação** se o serializer carrega outras entidades. Uma espera a outra e o app trava.
+- Nunca apague a pasta dos bancos. Para fechar a conexão, use `DbProvider().closeConnection()`.
+
+### Criar ou mudar uma coluna
+
+O banco de quem já usa o app precisa ser atualizado. Por isso a mudança vai em **dois arquivos** de `core/utils/database/`:
+
+- `create_db.dart`, usado em instalações novas;
+- `update_db.dart`, usado em quem já tem o app. Acrescente a próxima chave no fim do mapa:
+
+```dart
+//1.3.470  (versão do app em que a mudança saiu)
+164: 'ALTER TABLE ${Tables.venda} ADD COLUMN data_incl DATETIME',
+```
+
+Cada chave tem um único comando. Nunca altere uma chave que já foi publicada, porque ela não roda de novo.
+
+## 13. Chamadas HTTP
+
+Os serviços ficam em `core/service/` e usam o `HttpHandler`. As dependências são opcionais no construtor: o app chama `PortadorService()` e o teste passa uma versão falsa.
+
+```dart
+class PortadorService extends AbstractService<Portador, PortadorJsonSerializer> {
+  final HttpHandler handler;
+
+  PortadorService({HttpHandler? handler}) : handler = handler ?? HttpHandler(UrlUtils.portador);
+
+  Never _onTimeout() => throw Exception(Messages.of('timeout.error'));
+
+  Future<int> count({String? lastUpdate}) async {
+    final uri = handler.buildUri(path: '/count', queryParams: {'last_update': lastUpdate ?? ''});
+    final response = await handler.doGet(uri: uri).timeout(const Duration(seconds: 25), onTimeout: _onTimeout);
+    return decodeAsInt(response.body) ?? 0;
+  }
+}
+```
+
+- Endereços ficam em `UrlUtils`.
+- Se o servidor responder com erro, o `HttpHandler` lança uma `WsException`. Três métodos devolvem a resposta sem essa checagem: `doGetTreatable`, `doPostMP` e `doCheckOnline`.
+- Toda busca por páginas leva uma ordem fixa (`orderBy`), para não repetir nem pular registros.
+- **Pagamento é diferente.** Não coloque limite de tempo em chamada que cria ou cancela cobrança sem falar com o time. Desistir de esperar depois que a cobrança saiu é pior do que aguardar.
+- Os nomes dos campos no JSON seguem o formato do Sentus. Na ida e na volta eles podem ser diferentes de propósito, então pergunte antes de "corrigir".
+
+## 14. Valores em dinheiro e datas
+
+- Arredonde com `StringUtils.round2Double(valor)`. Ele arredonda igual ao Sentus, com a regra `HALF_EVEN`: 2,345 vira 2,34 e 2,355 vira 2,36. Outro arredondamento gera diferença de centavos entre os dois sistemas.
+- Para mostrar na tela, use `StringUtils.getSimpleFormat(valor)`.
+- Para ler o que o usuário digitou, use `StringUtils.toDouble(texto)`, que aceita vírgula.
+- Para datas, use `DateTimeUtils`.
+
+## 15. Configuração e dados do usuário
+
+A configuração da loja, o usuário logado e o token ficam no `Credentials()`, que é único no app inteiro:
+
+```dart
+final config = Credentials().configuracao;
+final usuario = Credentials().userTO;
+```
+
+Para mudar algum deles, use `Credentials().refresh(...)`.
+
+## 16. Testes
+
+Os testes ficam em `dtshop/test/`, no mesmo caminho do arquivo testado: `lib/core/dao/item_dao.dart` é testado em `test/core/dao/item_dao_test.dart`.
+
+```dart
+group('findByOrigemId', () {
+  test('Quando o origemId for nulo, deve devolver null', () async {
+    expect(await dao.findByOrigemId(null), isNull);
+  });
+});
+```
+
+- Um `group` por método, e o nome do teste no formato **"Quando ..., deve ..."**, sem acento.
+- Teste o caso normal, os nulos, os textos vazios e os erros.
+- Corrigiu um bug? Escreva o teste que falharia antes da correção.
+- Teste nunca acessa a internet. O banco é de verdade, mas temporário, criado pelo `initTestDatabase()`.
+- Comportamento estranho que o time decidiu manter está anotado no [DECISOES.md](./dtshop/test/DECISOES.md). Consulte antes de "consertar".
+
+O [GERAR_TESTES.md](./GERAR_TESTES.md) tem o guia completo.
+
+## 17. Git e pull request
+
+Toda tarefa começa em uma **issue** do GitHub, e o número dela acompanha o trabalho:
+
+1. Crie a branch a partir da `develop`, com o número da issue na frente.
+2. Faça os commits com o número da issue.
+3. Abra o PR para a `develop` e preencha o template.
+
+| Item | Formato | Exemplo |
+|---|---|---|
+| Branch | `numero-tipo-descricao` | `210-bug-limite-de-crédito-da-comanda` |
+| Commit com a tarefa em andamento | `DOING #numero - descrição` | `DOING #197 - adição da sincronização com o Goomer` |
+| Commit que conclui a tarefa | `DONE #numero - descrição` | `DONE #210 - ajuste no limite de crédito da comanda` |
+
+- O tipo é `melhoria`, `bug` ou `testes`.
+- **A branch precisa começar com o número.** É por ele que o GitHub atualiza as datas e o status da tarefa no quadro.
+- Cada PR trata de um assunto. Achou outro problema no caminho? Abra outra issue.
+- O GitHub não roda os testes sozinho. Rode a análise e os testes no seu computador antes de abrir o PR.
+
+## Passo a passo das tarefas comuns
+
+### Criar uma tela
+
+1. Crie o `*_state.dart` e o `*_cubit.dart` em `controller/`.
+2. Crie a tela em `screens/`, com o `ActivityListener` em volta.
+3. Crie a rota em `view/routes/`, com o `BlocProvider` que cria o cubit.
+4. Registre em `app_routes.dart`: a constante e o mapa `routes`.
+5. Se ela aparece no menu, acrescente em `sideMenus()`, com a checagem de permissão.
+6. Coloque os textos em `messages.dart`.
+7. Confira nos temas claro e escuro e nos tamanhos de tela em que ela será usada.
+
+### Criar um campo gravado no banco
+
+1. Acrescente o campo na entidade e no construtor.
+2. Acrescente a coluna em `create_db.dart` e em `update_db.dart`.
+3. Trate o campo no serializer do banco, no `serialize` e no `deserialize`.
+4. Se ele vem do Sentus ou vai para outro terminal, trate também no serializer de JSON.
+5. Escreva os testes, inclusive com o campo nulo.
+
+## Checklist antes do PR
+
+- [ ] `fvm flutter analyze` sem nenhum aviso
+- [ ] Testes passando, com teste novo para o que mudou
+- [ ] Variáveis com `final` e nomes que se explicam
+- [ ] Textos em `Messages`
+- [ ] Erros com log e mensagem para o usuário
+- [ ] Loading desligado em todos os caminhos
+- [ ] Mudança de banco em `create_db.dart` e `update_db.dart`
+- [ ] Nenhum enum com a ordem alterada
+- [ ] Sem `print`, código comentado ou senha no código
+- [ ] Diff revisado, só com o que faz parte da tarefa
+
+## Código antigo que você vai encontrar
+
+Não use estes casos como modelo. Se já estiver mexendo no trecho, pode ajustar. Só não abra uma refatoração junto com outra tarefa.
+
+| Você vai ver | Em código novo |
+|---|---|
+| `var` e tipo explícito em variável que não muda | `final` |
+| Telas e diálogos que usam DAO direto | Passe pelo cubit |
+| Imports com `../../` | `package:pdv/...` |
+| Texto fixo em `setStateError('...')` | `Messages.of('chave')` |
+| Valor dentro do texto do SQL | `whereArgs` |
+| Serializer criado dentro do getter | Campo `final` |
+| Arquivos de `core` que importam `view` | Deixe a parte visual em `view` |
+| `core/ws/`, com tudo comentado | `core/socket/` |
