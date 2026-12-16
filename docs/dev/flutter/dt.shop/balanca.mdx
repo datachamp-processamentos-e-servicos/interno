@@ -10,75 +10,100 @@ Este documento descreve o processo de integração e utilização da balança no
 
 ## Visão Geral
 
-O dt.Shop possuí integração com balanças por meio da entrada serial do computador, isso permite com que o dt.shop possa pegar o peso de determinados itens. O pdv
-comunica-se com a balança por meio de uma dll feita em c, o nome o arquivo no projeto do pdv é 'testeDll.dll'. 
+O dt.Shop possui integração com balanças por meio da entrada serial do computador, isso permite que o dt.Shop possa pegar o peso de determinados itens. O PDV
+comunica-se com a balança por meio de uma dll feita em C, o nome do arquivo no projeto do PDV é 'testeDll.dll'.
 
 ---
 
 ## Configurando Itens
 
-Antes de começar a utilizar a balança no pdv, deve-se realizar a configuração dos itens no Sentus:
-1. Acesar a aba itens no Sentus.
+Antes de começar a utilizar a balança no PDV, deve-se realizar a configuração dos itens no Sentus:
+1. Acessar a aba itens no Sentus.
 2. Ao encontrar o item desejado, clicar no botão de "Ações" -> "Parâmetros".
-3. Um dos parâmetros configuráveis é o de "BALANCA - Item Utiliza Balança", basta seleciona-lo do dropdown da esquerda e colocar o valor de sim no outro campo que abrirá.
+3. Um dos parâmetros configuráveis é o de "BALANCA - Item Utiliza Balança", basta selecioná-lo no dropdown da esquerda e colocar o valor "Sim" no outro campo que abrirá.
 
 ---
 
-## Utilização no pdv
+## Utilização no PDV
 
-Para utilizar a balança no pdv, é necessário configura-la. Para isso, basta:
+Para utilizar a balança no PDV, é necessário configurá-la. Para isso, basta:
 1. Na tela de configurações, expandir o accordion "Configurações Balança", nele há todos os campos responsáveis pela configuração da mesma.
-2. Alterar o campo de "Usa balança" para "Sim". Ao fazer isso, irá liberar o restante dos campos de configuração de balança.
+2. Alterar o campo "Usa balança" para "Sim". Com essa opção ativa, ao adicionar itens na venda, o sistema busca a quantidade na balança sempre que o item estiver configurado para usar balança no Sentus (ver [Configurando Itens](#configurando-itens) e [Venda com Itens Pesados](#venda-com-itens-pesados)). Ao selecionar "Sim", o restante dos campos de configuração da balança é liberado.
 3. **Todos os campos que aparecem ao selecionar "Sim" são obrigatórios e devem ser informados para o correto funcionamento da balança.**
 4. Esses campos devem ser preenchidos conforme as especificidades encontradas no manual de usuário da balança. Os campos são os seguintes:
-    * **Porta Serial:** campo onde o usuário deve informar em qual porta serial está conectada a balança.
-    * **Bits por Segundo:** campo onde o usuário deve informar a taxa de transferência de bits por segundo que a balança trabalha.
-    * **Tamanho bits:** campo onde o usuário deve informar o tamanho dos bits que compõe o dado real que será transmitido pela conexão serial.
+    * **Porta Serial:** campo onde o usuário deve informar em qual porta serial a balança está conectada.
+    * **Bits por segundo:** campo onde o usuário deve informar a taxa de transferência de bits por segundo com que a balança trabalha.
+    * **Tamanho bits:** campo onde o usuário deve informar o tamanho de bits que compõe o dado real que será transmitido pela conexão serial.
     * **Stop bit:** campo onde o usuário deve informar o stop bit, ou seja, o bit que é enviado no final de cada pacote de dados para indicar que a transmissão foi concluída.
-    * **Paridade:** campo onde o usuário deve informar o tipo de paridade que a balança possuí.
-    * **Protocolo da Balança:** campo onde o usuário deve informar o protocolo que a balança utiliza.
+    * **Paridade:** campo onde o usuário deve informar o tipo de paridade que a balança possui.
+    * **Enviar pedido:** define se o sistema precisa pedir o peso à balança. Com "Sim", o sistema envia o comando ENQ (0x05) a cada leitura e aguarda a resposta. Com "Não", o sistema apenas escuta o peso que a balança transmite continuamente.
+    * **Bit de início:** byte (caractere) que marca o início do peso enviado pela balança, por exemplo 0x02 (STX). Informe o valor em hexadecimal, como aparece na maioria dos manuais. O sistema já adiciona o "0x" na frente, então basta digitar os dois dígitos (ex.: 02).
+    * **Bit de final:** byte (caractere) que marca o fim do peso enviado pela balança, por exemplo 0x03 (ETX). Informe em hexadecimal, da mesma forma que o bit de início.
+    * **Tamanho da leitura:** quantidade de caracteres que a balança envia entre o bit de início e o bit de final, sem contar os dois. Leituras com outro tamanho são ignoradas. Informe 0 para aceitar qualquer tamanho.
+    * **Casas decimais:** usado quando a balança envia o peso só com dígitos, sem vírgula ou ponto. Indica quantos desses dígitos são decimais: com 3, o valor 00480 vira 0,480 kg. Se a balança já envia o peso com separador decimal (ex.: 0.480), este campo não é usado.
+
+:::warning[Cuidado]
+Balanças que exigem um comando diferente do ENQ (0x05) para enviar o peso não são suportadas.
+:::
 
 ---
 
-## Config. Protocolo da Balança
+## Configurando a Leitura do Peso
 
-O protocolo de balança utilizado no dt.Shop deve ser "traduzido" do informado no manual de usuário da balança. O dt.Shop utiliza as seguintes letras:
+O manual de usuário da balança descreve o formato do pacote que ela envia pela porta serial (o protocolo). A partir dele, são definidos os campos de leitura do PDV:
 
-* *X:* desconsiderar.
-* *C:* código do item.
-* *B:* código de barras.
-* *P:* peso.
-* *F:* decimais do peso.
-* *V:* validae.
-* *L:* lote.
+* **Enviar pedido:** "Sim" se a balança só envia o peso depois de receber o ENQ; "Não" se ela transmite o peso continuamente.
+* **Bit de início:** caractere que abre o pacote, como [STX].
+* **Bit de final:** caractere que fecha o pacote, como [ETX] ou [CR].
+* **Tamanho da leitura:** quantidade de caracteres entre o bit de início e o bit de final.
+* **Casas decimais:** quantos dígitos do peso são decimais, quando o pacote não traz vírgula ou ponto.
 
-Por exemplo, no caso da balança Prix Toledo 3 Fit, o Protocolo Prt 2 é o seguinte:
+Os caracteres de controle mais comuns nos manuais e o valor a digitar no PDV são:
+
+| Caractere | Hexadecimal | Valor no campo |
+| --------- | ----------- | -------------- |
+| STX       | 0x02        | 02             |
+| ETX       | 0x03        | 03             |
+| LF        | 0x0A        | 0A             |
+| CR        | 0x0D        | 0D             |
+
+### Exemplo: Toledo Prix 3 Fit
+
+No caso da balança Toledo Prix 3 Fit, o Protocolo Prt 2 é o seguinte:
 * 1 Stop Bit.
 * 8 bits de dados.
-* Sem pariddade.
+* Sem paridade.
 * [STX][PPPPPP][CR]
 
-O valor de Stop Bit e de Bits de dados devem ser colocados nos campos correspondentes, já o protocolo da balança, **neste caso o [STX][PPPPPP][CR]**, deve ser
- traduzido substituindo os bits do protocolo pelas letras informadas acima. **Neste caso**, a máscara ficaria da seguinte forma:
+Os valores de Stop Bit, bits de dados e paridade devem ser colocados nos campos correspondentes. Já o pacote, **neste caso o [STX][PPPPPP][CR]**, é traduzido da seguinte forma:
 
- *  **[STX]:** vira o valor de X da máscara, pois não deverá ser levado em consideração na hora de buscar o peso.
- *  **[PPPPPP]:** vira o valor de PPPPPP, pois é o valor de peso que o sistema levará em consideração.
- *  **[CT]:** vira o valor de X, pois não deverá ser levado em consideração na hora de buscar o peso.
+ *  **[STX]:** abre o pacote, então o **Bit de início** é 02.
+ *  **[PPPPPP]:** são os 6 caracteres do peso, então o **Tamanho da leitura** é 6.
+ *  **[CR]:** fecha o pacote, então o **Bit de final** é 0D.
 
-O protocolo final, **NESTE CASO**, da balança ficaria como **XPPPPPPX**.
+A configuração final, **NESTE CASO**, fica assim:
 
-Note que o tamanho final do protocolo traduzido ficou do mesmo tamanho de bits que é enviado da balança (Bits de dados), esta é uma regra que deve ser sempre seguida.
+| Campo              | Valor        |
+| ------------------ | ------------ |
+| Stop bit           | 1            |
+| Tamanho bits       | 8            |
+| Paridade           | Sem paridade |
+| Bit de início      | 02           |
+| Bit de final       | 0D           |
+| Tamanho da leitura | 6            |
 
-:::warning[Cuidado]
-Não é necessário informar a diferenciação dos decimais no protocolo da balança, pois o sistema já possuí um tratamento interno para isso.
+Os campos **Enviar pedido** e **Casas decimais** não aparecem nesse trecho do protocolo: consulte o manual da balança para saber se ela responde ao ENQ ou transmite o peso continuamente, e se os 6 caracteres do peso trazem separador decimal.
+
+:::tip[Dica]
+Se o peso não chegar ao PDV, confira o **Tamanho da leitura**: leituras com tamanho diferente do informado são ignoradas. Para verificar se é esse o problema, informe 0 temporariamente para aceitar qualquer tamanho.
 :::
 
 ---
 
 ## Venda com Itens Pesados
 
-Para adicionar um item com pesagem em uma venda, basta apenas selecinar o item nos campos de pesquisa no topo da página. Ao seleciona-lo, pode-se perceber que o 
-botão de adicionar terá um ícone de balanca. Se adicionar o item, irá iniciar o processo de busca pelo peso na balança, após o processo concluido,
+Para adicionar um item com pesagem em uma venda, basta apenas selecionar o item nos campos de pesquisa no topo da página. Ao selecioná-lo, pode-se perceber que o
+botão de adicionar terá um ícone de balança. Se adicionar o item, irá iniciar o processo de busca pelo peso na balança. Após o processo concluído,
 o item será adicionado corretamente na venda possuindo em sua quantidade o peso vindo da balança.
 
 ---
@@ -87,10 +112,10 @@ o item será adicionado corretamente na venda possuindo em sua quantidade o peso
 
 No projeto, há duas classes responsáveis por realizar a comunicação com a dll da balança. São elas:
 
-* **BalancaStarter:** classe responsável apenas por retornar o path da dll, esse path possuí uma diferenciação que valida se o aplicativo está rodando em
+* **BalancaStarter:** classe responsável apenas por retornar o path da dll, esse path possui uma diferenciação que valida se o aplicativo está rodando em
 modo de depuração ou está em release.
 
-* **BalancaUtils:** classe responsável por fazer toda a parte da comunicação do flutter com a balança por meio da dll. Todo os valores e chamadas de função
+* **BalancaUtils:** classe responsável por fazer toda a parte da comunicação do flutter com a balança por meio da dll. Todos os valores e chamadas de função
 são realizados utilizando o package *import 'package:ffi/ffi.dart'* que permite realizar alguns comandos de baixo nível em flutter (ex: calloc, malloc, etc).
 
 ## Exemplo balança configurada para comunicação direta
@@ -101,5 +126,3 @@ são realizados utilizando o package *import 'package:ffi/ffi.dart'* que permite
   height="600px"
   style={{border: '1px solid #ddd', borderRadius: '8px'}}
 />
-
-
