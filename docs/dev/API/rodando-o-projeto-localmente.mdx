@@ -1,0 +1,244 @@
+---
+title: Como rodar a Sentus API localmente
+sidebar_label: Rodando localmente
+description: Requisitos, configuração da IDE, variáveis de ambiente e comandos para rodar a Sentus API na sua máquina.
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+A **Sentus API** é o backend do ERP Sentus: **Quarkus 3**, **Java 25** e **MySQL multi-tenant** (um schema por cliente), com autenticação JWT e endpoints REST e GraphQL. Este guia leva você do clone até a primeira requisição autenticada.
+
+## Início rápido
+
+Para quem já tem o JDK 25 e as credenciais do banco:
+
+```powershell
+git clone https://github.com/datachamp-processamentos-e-servicos/sentus_project.git
+cd sentus_project
+git checkout develop
+# crie o arquivo .env (veja "Variáveis de ambiente")
+./mvnw.cmd quarkus:dev
+```
+
+API no ar em `http://localhost:8080/v1`.
+
+## Requisitos
+
+| Item | Versão | Observação |
+|---|---|---|
+| JDK | **25** | `JAVA_HOME` deve apontar para ele. Versões anteriores não compilam o projeto. |
+| Maven | 3.9.x | **Opcional**: o projeto traz o Maven Wrapper (`mvnw`), que baixa a versão 3.9.12. |
+| Git | recente | |
+| Acesso ao GitHub | — | Organização `datachamp-processamentos-e-servicos`. |
+| Acesso ao banco de desenvolvimento | MySQL | URL, usuário e senha fornecidos pelo time. Confirme também se é preciso estar na rede da empresa ou em VPN. |
+| IDE | IntelliJ IDEA (recomendada) | VS Code também atende. |
+| Docker | opcional | Apenas se quiser rodar sem instalar o JDK. |
+
+Confira a instalação:
+
+```powershell
+java -version
+```
+
+```powershell
+./mvnw.cmd -version
+```
+
+:::tip Linux e macOS
+Troque `./mvnw.cmd` por `./mvnw` em todos os comandos deste guia.
+:::
+
+## Variáveis de ambiente
+
+| Variável | Obrigatória | Descrição |
+|---|---|---|
+| `SENTUS_DB_URL` | Sim | JDBC do servidor, **sem nome de banco**. Ex.: `jdbc:mysql://SEU_HOST:3306` |
+| `SENTUS_DB_USERNAME` | Sim | Usuário do banco |
+| `SENTUS_DB_PASSWORD` | Sim | Senha do banco |
+| `OPENAPI_ENABLED` | Não | `true` habilita o Swagger e as páginas de desenvolvedor |
+| `APP_AMBIENTE` | Não | Padrão: `homologacao` |
+
+A forma mais simples é criar um arquivo `.env` na raiz do projeto. O Quarkus o lê automaticamente e ele já está no `.gitignore`:
+
+```ini title=".env"
+SENTUS_DB_URL=jdbc:mysql://SEU_HOST:3306
+SENTUS_DB_USERNAME=seu_usuario
+SENTUS_DB_PASSWORD=sua_senha
+OPENAPI_ENABLED=true
+```
+
+:::danger
+Nunca versione credenciais, nem as cole em issues ou Pull Requests.
+:::
+
+## Configurando a IDE
+
+<Tabs groupId="ide">
+<TabItem value="intellij" label="IntelliJ IDEA" default>
+
+1. **File → Open** e selecione o `pom.xml`, abrindo como projeto.
+2. **File → Project Structure → Project**: SDK **25** e Language level **25**.
+3. **Settings → Build, Execution, Deployment → Compiler → Annotation Processors**: marque **Enable annotation processing**.
+4. Confirme que o plugin **Lombok** está ativo (vem instalado nas versões atuais).
+5. **Settings → Editor → File Encodings**: **UTF-8**.
+6. Recarregue o Maven (**Maven → Reload All Maven Projects**).
+
+**Run Configuration** (opcional, para rodar e depurar pelo botão):
+
+1. **Run → Edit Configurations → + → Maven**.
+2. Em **Run**, informe `quarkus:dev`.
+3. Salve como `Sentus Dev`. Se não usar `.env`, preencha as variáveis no campo **Environment variables**.
+
+</TabItem>
+<TabItem value="vscode" label="VS Code">
+
+1. Instale as extensões **Extension Pack for Java** (Microsoft) e **Quarkus** (Red Hat).
+2. Abra a pasta do projeto e aguarde a importação do Maven.
+3. Em **Java: Configure Java Runtime**, selecione o JDK 25.
+4. Rode `./mvnw.cmd quarkus:dev` no terminal integrado.
+
+</TabItem>
+</Tabs>
+
+:::info Código gerado
+MapStruct, Lombok e Jakarta Data geram classes na compilação. Se a IDE acusar classes inexistentes (como implementações de mappers), rode `./mvnw.cmd compile` e recarregue o projeto.
+:::
+
+## Rodando em modo dev
+
+```powershell
+./mvnw.cmd quarkus:dev
+```
+
+A primeira execução demora porque baixa as dependências. A API está pronta quando aparecer `Listening on:` com a porta `8080`. Alterações no código são recarregadas na requisição seguinte, sem reiniciar.
+
+Atalhos no terminal do modo dev:
+
+| Tecla | Ação |
+|---|---|
+| `s` | Reinicia a aplicação |
+| `r` | Roda os testes em modo contínuo |
+| `h` | Lista todos os atalhos |
+| `q` | Encerra |
+
+### Endereços úteis
+
+| Recurso | URL |
+|---|---|
+| API | `http://localhost:8080/v1` |
+| Swagger UI | `http://localhost:8080/v1/q/swagger-ui` |
+| Páginas de desenvolvedor | `http://localhost:8080/v1/developers/index.html` |
+| GraphiQL | `http://localhost:8080/v1/developers/graphiql/index.html` |
+| Endpoint GraphQL | `POST http://localhost:8080/v1/graphql` |
+| Dev UI do Quarkus | `http://localhost:8080/v1/q/dev-ui` |
+| Health check | `http://localhost:9000/q/health` |
+| Métricas Prometheus | `http://localhost:9000/q/metrics` |
+
+### Depuração
+
+O modo dev abre a porta de debug **5005**. No IntelliJ: **Run → Edit Configurations → + → Remote JVM Debug**, host `localhost`, porta `5005`.
+
+## Rodando com Docker
+
+Alternativa sem JDK nem Maven instalados. O `docker-compose.yml` não repassa as variáveis da sua máquina, então elas precisam ir no comando.
+
+Defina-as no terminal (PowerShell):
+
+```powershell
+$env:SENTUS_DB_URL = "jdbc:mysql://SEU_HOST:3306"
+```
+
+```powershell
+$env:SENTUS_DB_USERNAME = "seu_usuario"
+```
+
+```powershell
+$env:SENTUS_DB_PASSWORD = "sua_senha"
+```
+
+Suba o container:
+
+```powershell
+docker compose -f src/main/docker/docker-compose.yml run --rm --service-ports -e SENTUS_DB_URL -e SENTUS_DB_USERNAME -e SENTUS_DB_PASSWORD -e OPENAPI_ENABLED=true quarkus
+```
+
+:::note
+Como a pasta do projeto é montada no container, um `.env` na raiz também é lido. A porta 9000 (health e métricas) não é publicada pelo compose.
+:::
+
+## Primeira requisição autenticada
+
+O login segue o formato `usuario@tenant`. Peça ao time um usuário de desenvolvimento.
+
+```powershell
+curl.exe -X POST http://localhost:8080/v1/auth/token -d "grant_type=password" -d "username=usuario@tenant" -d "password=sua_senha"
+```
+
+Use o `access_token` retornado nas demais chamadas:
+
+```powershell
+curl.exe http://localhost:8080/v1/auth/validate -H "Authorization: Bearer SEU_ACCESS_TOKEN"
+```
+
+Sem permissão para um recurso, a API responde `403`.
+
+## Multi-tenant em desenvolvimento
+
+- Cada cliente tem um schema próprio; o tenant é resolvido a partir do token.
+- Dados globais (municípios, NCM, CFOP) ficam em `db_master`.
+- Sem usuário no contexto, o perfil dev usa o schema definido em `%dev.app.default.tenant` (`application.properties`).
+- No perfil dev o Hibernate apenas **valida** o schema: ele nunca cria nem altera tabelas.
+
+## Testes
+
+Os testes de integração usam **H2 em memória** e **WireMock**: não precisam do banco de desenvolvimento.
+
+| Objetivo | Comando |
+|---|---|
+| Testes unitários | `./mvnw.cmd test` |
+| Unitários + integração (`*IT`) | `./mvnw.cmd verify` |
+| Uma classe | `./mvnw.cmd test "-Dtest=ItemCreateUseCaseTest"` |
+| Várias classes | `./mvnw.cmd test "-Dtest=ClasseATest,ClasseBTest"` |
+| Cobertura | `./mvnw.cmd clean verify jacoco:report` |
+
+O relatório de cobertura sai em `target/site/jacoco/index.html`.
+
+:::warning Armadilhas comuns
+- `mvn test` **não** executa os testes de integração.
+- Separe várias classes com **vírgula**. Com `+`, nada roda e o build passa mesmo assim.
+- No PowerShell, mantenha os argumentos `-D...` entre aspas.
+- O `target/jacoco.exec` acumula execuções; use `clean` antes de medir cobertura.
+:::
+
+## Problemas comuns
+
+| Sintoma | Causa provável | Solução |
+|---|---|---|
+| `release version 25 not supported` | JDK errado | Ajuste `JAVA_HOME` e o SDK da IDE |
+| Timeout ou `Communications link failure` | Banco inacessível | Confira `SENTUS_DB_URL`, rede e VPN |
+| `Access denied for user` | Credencial errada | Revise o `.env` |
+| Erro de validação de schema | Banco desatualizado em relação às entidades | Alinhe o banco de desenvolvimento com o time |
+| `Port 8080 already in use` | Outro processo na porta | Encerre-o ou adicione `"-Dquarkus.http.port=8081"` |
+| Porta 5005 ocupada | Outra aplicação em debug | Adicione `"-Ddebug=5006"` |
+| Classes de mapper não encontradas | Código não gerado | `./mvnw.cmd clean compile` e recarregue o Maven |
+
+## Estrutura do projeto
+
+O código fica em `src/main/java/br/com/datachamp/`:
+
+| Pasta | Conteúdo |
+|---|---|
+| `cadastros/` | Cadastros do ERP |
+| `bancario/` | Boletos e extratos |
+| `tributario/` | Apuração da CBS junto à Receita Federal |
+| `auth/` | Login, tokens, permissões e tenant |
+
+Cada funcionalidade é uma *vertical slice*; a referência é `cadastros/itens/item/`. O fluxo é `Controller → Adapter → UseCase → Repository`.
+
+## Fluxo de trabalho
+
+1. Cada tarefa é uma issue no GitHub.
+2. Crie a branch a partir da `develop`: `numero-descricao-curta`.
+3. Rode `./mvnw.cmd verify`.
+4. Abra o Pull Request para a `develop`.
