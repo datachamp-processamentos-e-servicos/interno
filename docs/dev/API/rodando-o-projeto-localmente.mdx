@@ -45,10 +45,6 @@ java -version
 ./mvnw.cmd -version
 ```
 
-:::tip Linux e macOS
-Troque `./mvnw.cmd` por `./mvnw` em todos os comandos deste guia.
-:::
-
 ## Variáveis de ambiente
 
 | Variável | Obrigatória | Descrição |
@@ -101,8 +97,8 @@ Nunca versione credenciais, nem as cole em issues ou Pull Requests.
 </TabItem>
 </Tabs>
 
-:::info Código gerado
-MapStruct, Lombok e Jakarta Data geram classes na compilação. Se a IDE acusar classes inexistentes (como implementações de mappers), rode `./mvnw.cmd compile` e recarregue o projeto.
+:::info
+Código Gerado: MapStruct, Lombok e Jakarta Data geram classes na compilação. Se a IDE acusar classes inexistentes (como implementações de mappers), rode `./mvnw.cmd compile` e recarregue o projeto.
 :::
 
 ## Rodando em modo dev
@@ -204,7 +200,8 @@ Os testes de integração usam **H2 em memória** e **WireMock**: não precisam 
 
 O relatório de cobertura sai em `target/site/jacoco/index.html`.
 
-:::warning Armadilhas comuns
+:::warning
+Armadilhas comuns:
 - `mvn test` **não** executa os testes de integração.
 - Separe várias classes com **vírgula**. Com `+`, nada roda e o build passa mesmo assim.
 - No PowerShell, mantenha os argumentos `-D...` entre aspas.
